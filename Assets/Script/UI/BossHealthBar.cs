@@ -45,13 +45,20 @@ public class BossHealthBar : MonoBehaviour
         if (boss == null)
             return;
 
-        // Конец игры (или возврат в меню) — полоску убираем.
+        // Возврат в меню — полоску убираем совсем. На экране поражения только прячем:
+        // на телефоне забег можно продолжить, и босс никуда не делся.
         GameStateManager gsm = GameStateManager.Instance;
-        if (gsm != null && (gsm.CurrentState == GameState.GameOver || gsm.CurrentState == GameState.Menu))
+        if (gsm != null && gsm.CurrentState == GameState.Menu)
         {
             Hide();
             return;
         }
+
+        bool gameOver = gsm != null && gsm.CurrentState == GameState.GameOver;
+        if (barRoot != null && barRoot.activeSelf == gameOver)
+            barRoot.SetActive(!gameOver);
+        if (gameOver)
+            return;
 
         // Босс умер или ушёл в пул — прячем.
         if (boss.isDead || !boss.gameObject.activeInHierarchy)

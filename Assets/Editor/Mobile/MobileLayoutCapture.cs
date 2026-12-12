@@ -93,6 +93,27 @@ namespace ETS.Mobile.Editor
                     Find<PauseManager>()?.SetCanPause(true);
                     Find<PauseManager>()?.TogglePause();
                 }},
+                new Step { name = "06_journal", waitSeconds = 1f, action = () =>
+                {
+                    Find<PauseManager>()?.TogglePause();
+                    Find<JournalManager>()?.Open();
+                }},
+                new Step { name = "07_game_over", waitSeconds = 2f, action = () =>
+                {
+                    Find<JournalManager>()?.Close();
+                    // Смерть башни без врагов: тот же путь, что и в бою (событие OnDied).
+                    typeof(PlayerHealth).GetMethod("Die", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                        ?.Invoke(Find<PlayerHealth>(), null);
+                }},
+#if PLATFORM_MOBILE
+                // Окно ника при первом рекорде закрывает экран поражения — снимаем и без него.
+                new Step { name = "08_game_over_continue", waitSeconds = 1f, action = () =>
+                {
+                    var prompt = Find<NicknamePrompt>();
+                    if (prompt != null)
+                        UnityEngine.Object.Destroy(prompt.gameObject);
+                }},
+#endif
             };
         }
 

@@ -20,6 +20,7 @@ public static class MobileBootstrap
 
 #if PLATFORM_MOBILE
         FirebaseServices.Initialize();
+        AdsService.Initialize();
 #endif
 
         // Подписка переживает перезагрузку сцены («Главное меню» грузит MainScene заново),
@@ -33,7 +34,18 @@ public static class MobileBootstrap
         FitCanvasesToScreen();
 
         if (Object.FindFirstObjectByType<MobileHud>() == null)
-            new GameObject("MobileHud").AddComponent<MobileHud>();
+        {
+            var hud = new GameObject("MobileHud");
+            hud.AddComponent<MobileHud>();
+#if PLATFORM_MOBILE
+            hud.AddComponent<ReviveOffer>();
+#endif
+        }
+
+#if PLATFORM_MOBILE
+        // Каждый законченный забег перезагружает сцену — здесь и считаем их для межстраничной рекламы.
+        AdsService.OnSceneReloaded();
+#endif
     }
 
     /// <summary>

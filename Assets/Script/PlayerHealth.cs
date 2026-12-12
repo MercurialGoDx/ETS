@@ -937,4 +937,17 @@ public class PlayerHealth : MonoBehaviour
         Debug.Log("Player died");
         OnDied?.Invoke();
     }
+
+    /// <summary>
+    /// Возвращает башню в бой после поражения (продолжение за рекламу на телефоне).
+    /// Бонусы забега сохраняются, здоровье восстанавливается до доли от максимума.
+    /// </summary>
+    public void Revive(float healthFraction)
+    {
+        if (!isDead) return;
+
+        isDead = false;
+        currentHealth = Mathf.Clamp(MaxHealth * healthFraction, 1f, MaxHealth);
+        UpdateHealthUI();
+    }
 }

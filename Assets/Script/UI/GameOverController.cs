@@ -16,6 +16,8 @@ public class GameOverController : MonoBehaviour
     [SerializeField] private string playTimeTable = "Game Labels";
     [SerializeField] private string playTimeKey = "ui.your_time";
 
+    public GameObject Panel => gameOverPanel;
+
     private void Awake()
     {
         if (gameOverPanel != null)

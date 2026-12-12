@@ -6,8 +6,9 @@ using UnityEngine.UI;
 
 /// <summary>
 /// Экранные элементы, которых на ПК нет, потому что там есть клавиатура:
-/// пауза (Esc) и инвентарь (Tab) на боевом экране, крестик вместо подсказки «Tab — закрыть»
-/// в инвентаре и просмотре билда, лимит кадров 60/30 в главном меню.
+/// ряд системных кнопок справа сверху (скорость, пауза, инвентарь рядом с книгой журнала),
+/// крестик вместо подсказки «Tab — закрыть» в инвентаре и просмотре билда, лимит кадров
+/// 60/30 в главном меню. Правки готовых объектов сцены — в <see cref="MobileSceneTweaks"/>.
 ///
 /// Собирается в рантайме, а не лежит в MainScene: сцену одновременно правит ПК-команда,
 /// а умного мержа Unity YAML в проекте нет (docs/Git.md). Так мобильный порт не трогает
@@ -40,10 +41,14 @@ public class MobileHud : MonoBehaviour
     private RectTransform controlsRoot;
     private RectTransform pauseButton;
     private RectTransform inventoryButton;
+    private RectTransform speedButton;
+    private TMP_Text speedLabel;
     private TMP_Text fpsLabel;
 
     private Sprite buttonSprite;
+    private MobileUiSprites sprites;
     private bool controlsVisible = true;
+    private Vector2Int laidOutForScreen;
 
     private void Start()
     {
@@ -54,7 +59,8 @@ public class MobileHud : MonoBehaviour
         leaderboard = FindFirstObjectByType<LeaderboardUI>(FindObjectsInactive.Include);
         statisticsWindow = FindFirstObjectByType<DamageStatisticsUI>(FindObjectsInactive.Include);
         startMenu = FindFirstObjectByType<StartMenu>(FindObjectsInactive.Include);
-        buttonSprite = FindLoadedSprite(ButtonSpriteName);
+        sprites = MobileUiSprites.Instance;
+        buttonSprite = sprites != null && sprites.roundButton != null ? sprites.roundButton : FindLoadedSprite(ButtonSpriteName);
 
         if (inventory != null)
             gameCanvas = inventory.GetComponentInParent<Canvas>(true)?.rootCanvas;
@@ -70,6 +76,7 @@ public class MobileHud : MonoBehaviour
         ReplaceKeyboardHintsWithCloseButtons();
         BuildFrameRateButton();
         GuardGoldSpendingButtons();
+        MobileSceneTweaks.Apply(gameCanvas);
 
         if (GameStateManager.Instance != null)
             GameStateManager.Instance.OnStateChanged += OnStateChanged;
@@ -81,6 +88,8 @@ public class MobileHud : MonoBehaviour
     {
         if (GameStateManager.Instance != null)
             GameStateManager.Instance.OnStateChanged -= OnStateChanged;
+        if (GameSpeedController.Instance != null)
+            GameSpeedController.Instance.OnSpeedChanged -= RefreshSpeedLabel;
 
         Screen.sleepTimeout = SleepTimeout.SystemSetting;
     }
@@ -99,6 +108,10 @@ public class MobileHud : MonoBehaviour
             controlsRoot.gameObject.SetActive(shouldShow);
             if (shouldShow)
                 LayoutButtons();
+        }
+        else if (controlsVisible && (Screen.width != laidOutForScreen.x || Screen.height != laidOutForScreen.y))
+        {
+            LayoutButtons();
         }
 
         if (Input.GetKeyDown(KeyCode.Escape))
@@ -167,22 +180,84 @@ public class MobileHud : MonoBehaviour
         if (anchorButton != null && anchorButton.parent == gameCanvas.transform)
             controlsRoot.SetSiblingIndex(anchorButton.GetSiblingIndex() + 1);
 
-        pauseButton = CreateButton(controlsRoot, "MobilePauseButton", pauseManager.TogglePause);
-        AddPauseIcon(pauseButton);
-
         if (inventory != null)
         {
             inventoryButton = CreateButton(controlsRoot, "MobileInventoryButton", inventory.Toggle);
-            AddInventoryIcon(inventoryButton);
+            AddIcon(inventoryButton, sprites != null ? sprites.bagIcon : null, AddInventoryIcon);
         }
 
+        pauseButton = CreateButton(controlsRoot, "MobilePauseButton", pauseManager.TogglePause);
+        AddIcon(pauseButton, sprites != null ? sprites.pauseIcon : null, AddPauseIcon);
+
+        BuildSpeedButton();
         LayoutButtons();
     }
 
     /// <summary>
-    /// Пауза — слева от журнала, инвентарь — под ним, того же видимого размера, что книга.
-    /// Границы книги берутся по мировым углам: в сцене она увеличена через localScale,
-    /// и rect без масштаба давал наложение. Зону касания до 48 dp добирает MinTouchArea.
+    /// Одна кнопка скорости вместо трёх квадратов X1/X2/X3 посреди поля боя:
+    /// касание переключает ×1 → ×2 → ×3 → ×1. Встаёт в общий ряд системных кнопок.
+    /// </summary>
+    private void BuildSpeedButton()
+    {
+        var speedUi = FindFirstObjectByType<GameSpeedButtonUI>(FindObjectsInactive.Include);
+        if (GameSpeedController.Instance == null || speedUi == null)
+            return;
+
+        TMP_Text templateLabel = speedUi.btnX1 != null ? speedUi.btnX1.GetComponentInChildren<TMP_Text>(true) : null;
+        foreach (var old in new[] { speedUi.btnX1, speedUi.btnX2, speedUi.btnX3 })
+        {
+            if (old != null)
+                old.gameObject.SetActive(false);
+        }
+
+        speedButton = CreateButton(controlsRoot, "MobileSpeedButton", CycleSpeed);
+        var labelGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+        var labelRect = labelGo.GetComponent<RectTransform>();
+        labelRect.SetParent(speedButton, false);
+        Stretch(labelRect);
+        speedLabel = labelGo.GetComponent<TextMeshProUGUI>();
+        if (templateLabel != null)
+        {
+            speedLabel.font = templateLabel.font;
+            speedLabel.fontSharedMaterial = templateLabel.fontSharedMaterial;
+        }
+        speedLabel.alignment = TextAlignmentOptions.Center;
+        speedLabel.enableAutoSizing = true;
+        speedLabel.fontSizeMin = 10f;
+        speedLabel.fontSizeMax = 200f;
+        speedLabel.margin = new Vector4(12f, 12f, 12f, 12f);
+        speedLabel.color = IconColor;
+        speedLabel.raycastTarget = false;
+
+        GameSpeedController.Instance.OnSpeedChanged += RefreshSpeedLabel;
+        RefreshSpeedLabel(GameSpeedController.Instance.CurrentSpeed);
+    }
+
+    private static void CycleSpeed()
+    {
+        var speed = GameSpeedController.Instance;
+        if (speed == null || speed.IsLocked)
+            return;
+
+        if (Mathf.Abs(speed.CurrentSpeed - speed.speedX1) < 0.01f)
+            speed.SetX2();
+        else if (Mathf.Abs(speed.CurrentSpeed - speed.speedX2) < 0.01f)
+            speed.SetX3();
+        else
+            speed.SetX1();
+    }
+
+    private void RefreshSpeedLabel(float speed)
+    {
+        if (speedLabel != null)
+            speedLabel.text = "×" + speed.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// Системные кнопки — одним рядом в правом верхнем углу, как принято в жанре:
+    /// справа налево журнал (кнопка сцены), инвентарь, пауза, скорость. Все того же
+    /// видимого размера, что книга. Границы книги берутся по мировым углам: в сцене она
+    /// увеличена через localScale. Зону касания до 48 dp добирает MinTouchArea.
     /// </summary>
     private void LayoutButtons()
     {
@@ -202,18 +277,46 @@ public class MobileHud : MonoBehaviour
             bottomLeft = topRight - new Vector2(110f, 110f);
         }
 
+        // Привязка к правому верхнему углу, как у книги: при другой ширине экрана ряд
+        // остаётся рядом с ней, а не съезжает к центру.
         float size = topRight.y - bottomLeft.y;
-        Vector2 center = controlsRoot.rect.center;
-        Place(pauseButton, size, new Vector2(bottomLeft.x - ButtonGap - size, bottomLeft.y) - center);
-        if (inventoryButton != null)
-            Place(inventoryButton, size, new Vector2(topRight.x - size, bottomLeft.y - ButtonGap - size) - center);
+        Vector2 corner = controlsRoot.rect.max;
+        float x = bottomLeft.x;
+        foreach (var button in new[] { inventoryButton, pauseButton, speedButton })
+        {
+            if (button == null)
+                continue;
+            x -= ButtonGap + size;
+            Place(button, size, new Vector2(x, bottomLeft.y) - corner);
+        }
+        laidOutForScreen = new Vector2Int(Screen.width, Screen.height);
+    }
+
+    private static void AddIcon(RectTransform button, Sprite icon, System.Action<RectTransform> fallback)
+    {
+        if (icon == null)
+        {
+            fallback(button);
+            return;
+        }
+
+        var go = new GameObject("Icon", typeof(RectTransform), typeof(Image));
+        var rect = go.GetComponent<RectTransform>();
+        rect.SetParent(button, false);
+        rect.anchorMin = new Vector2(0.18f, 0.18f);
+        rect.anchorMax = new Vector2(0.82f, 0.82f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        var image = go.GetComponent<Image>();
+        image.sprite = icon;
+        image.preserveAspect = true;
+        image.raycastTarget = false;
     }
 
     private static void Place(RectTransform rect, float size, Vector2 bottomLeft)
     {
-        var middle = new Vector2(0.5f, 0.5f);
-        rect.anchorMin = middle;
-        rect.anchorMax = middle;
+        rect.anchorMin = Vector2.one;
+        rect.anchorMax = Vector2.one;
         rect.pivot = Vector2.zero;
         rect.sizeDelta = new Vector2(size, size);
         rect.anchoredPosition = bottomLeft;
@@ -254,7 +357,11 @@ public class MobileHud : MonoBehaviour
             button.pivot = Vector2.one;
             button.sizeDelta = new Vector2(CloseButtonSize, CloseButtonSize);
             button.anchoredPosition = new Vector2(-CloseButtonInset, -CloseButtonInset);
-            AddCloseIcon(button);
+            // Красный круглый крестик из набора UI игры; без него — нарисованный.
+            if (sprites != null && sprites.closeButton != null)
+                button.GetComponent<Image>().sprite = sprites.closeButton;
+            else
+                AddCloseIcon(button);
         }
     }
 

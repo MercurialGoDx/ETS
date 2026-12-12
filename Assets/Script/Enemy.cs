@@ -695,6 +695,36 @@ public class Enemy : MonoBehaviour
         isKnockedBack = true;
     }
 
+    /// <summary>
+    /// Откат при возрождении башни: враг отъезжает от точки на расстояние не ближе minDistance.
+    /// В отличие от ApplyKnockback действует и на неотталкиваемых врагов, а оглушённых или
+    /// схваченных контролем переносит сразу — иначе они остались бы стоять вплотную к башне.
+    /// </summary>
+    public void PushBackForRevive(Vector3 center, float minDistance, float duration)
+    {
+        if (isDead) return;
+
+        Vector3 offset = transform.position - center;
+        offset.y = 0f;
+        float distance = offset.magnitude;
+        if (distance >= minDistance) return;
+
+        Vector3 direction = distance > 0.01f ? offset / distance : Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f) * Vector3.forward;
+        float push = minDistance - distance;
+
+        if (statusEffects != null && statusEffects.BlocksActions)
+        {
+            transform.position += direction * push;
+            SnapToGround();
+            return;
+        }
+
+        knockbackDirection = direction;
+        knockbackSpeed = push / Mathf.Max(0.01f, duration);
+        knockbackTimeLeft = duration;
+        isKnockedBack = true;
+    }
+
     public void PlayStunIdlePose()
     {
         if (animator == null)
